@@ -3,7 +3,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
-from db import get_articles, get_article_by_id, count_articles
+from db import get_articles, get_article_by_id, count_articles, count_articles_per_source
 import hmac
 import secrets
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -120,10 +120,22 @@ def login_for_token(req: TokenRequest):
 @app.get("/articles", response_model=List[Article], tags=["Articles"])
 def list_articles(
     source: Optional[str] = Query(None, description="Filter by source"),
+    title: Optional[str] = Query(None, description="Filter by title (partial match)"),
     limit: int = Query(20, le=100, description="Max 100 articles"),
     auth=Depends(get_current_client),
 ):
-    return get_articles(source=source, limit=limit)
+    return get_articles(source=source, title=title, limit=limit)
+
+@app.get("/articles/count", tags=["Articles"])
+def articles_count(
+    auth=Depends(get_current_client),
+):
+    counts = count_articles_per_source()
+    total = sum(c["count"] for c in counts)
+    result = {"total_articles": total}
+    for c in counts:
+        result[f"articles_{c['source']}"] = c["count"]
+    return result
 
 @app.get("/articles/{article_id}", response_model=Article, tags=["Articles"])
 def get_article(
@@ -134,11 +146,3 @@ def get_article(
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
     return article
-
-# 1. Buat Endpoint Articles menerima query parameter 1. Source, 2. Title, 3. Limit
-# 2. Buat endpoint untuk mendapatkan total article (optional: tambahkan juga detail jumlah artikel per source)
-# {   
-#     "jumlah_artikel" = 512,
-#     "artikel_nytimes" = 10,
-#     "artikel_bbc" = 12
-# }
